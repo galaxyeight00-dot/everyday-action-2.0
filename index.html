@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>لعبة الحياة اليومية - مطورة</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<style>
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        text-align: center;
+        background: #f0f8ff;
+        direction: rtl;
+        color: #333;
+    }
+
+    video {
+        width: 350px;
+        border: 4px solid #3498db;
+        border-radius: 15px;
+        /* تأكيد عدم عكس الكاميرا */
+        transform: scaleX(1); 
+    }
+
+    #question {
+        font-size: 32px;
+        margin: 20px;
+        font-weight: bold;
+    }
+
+    #feedback {
+        font-size: 30px;
+        font-weight: bold;
+        height: 40px;
+        margin-top: 10px;
+    }
+
+    #score {
+        font-size: 24px;
+        background: #fff;
+        display: inline-block;
+        padding: 5px 20px;
+        border-radius: 20px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+
+    .card {
+        font-size: 80px;
+        margin: 10px;
+    }
+
+    #explanation {
+        font-size: 20px;
+        color: #555;
+        margin-top: 10px;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>🎮 هل هذا من الحياة اليومية؟</h1>
+<p>أمل رأسك يميناً لـ "نعم" ويساراً لـ "لا"</p>
+
+<div id="score">النقاط: 0</div>
+<br><br>
+
+<video id="video" autoplay muted></video>
+
+<div id="question"></div>
+<div class="card" id="emoji"></div>
+
+<div id="feedback"></div>
+<div id="explanation"></div>
+
+<script>
+const correctSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_115b9b6b2d.mp3");
+const wrongSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_2b7c8c4c2d.mp3");
+
+function speak(text) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ar-SA";
+    speechSynthesis.speak(utterance);
+}
+
+// ============================
+// UPDATED GAME DATA
+// ============================
+const questions = [
+    { text: "يدرس", emoji: "📚", answer: "right", explanation: "نعم، الدراسة والتعلم فعل يومي" },
+    { text: "يأكل", emoji: "🍎", answer: "right", explanation: "نعم، نأكل الوجبات كل يوم" },
+    { text: "المشي", emoji: "🚶", answer: "right", explanation: "نعم، نحن نمشي كل يوم" },
+    { text: "يصيد", emoji: "🎣", answer: "left", explanation: "لا، الصيد هواية لا نفعلها كل يوم" },
+    { text: "يسبح", emoji: "🏊", answer: "left", explanation: "لا نذهب للسباحة كل يوم غالباً" },
+    { text: "يخيم", emoji: "⛺", answer: "left", explanation: "التخييم يكون في العطلات وليس يومياً" },
+    { text: "النوم", emoji: "😴", answer: "right", explanation: "نعم، ننام كل يوم ليرتاح جسمنا" },
+    { text: "الطيران في الطائرة", emoji: "✈️", answer: "left", explanation: "لا نسافر بالطائرة كل يوم" },
+    { text: "الوضوء", emoji: "🕌", answer: "right", explanation: "نعم، نتوضأ يومياً للصلوات" }
+];
+
+let current = 0;
+let locked = false;
+let score = 0;
+
+function showQuestion() {
+    const q = questions[current];
+    document.getElementById("question").innerText = q.text;
+    document.getElementById("emoji").innerText = q.emoji;
+    document.getElementById("feedback").innerText = "";
+    document.getElementById("explanation").innerText = "";
+    
+    speak(q.text);
+    locked = false;
+}
+
+showQuestion();
+
+function handleAnswer(direction) {
+    if (locked) return;
+    locked = true;
+
+    const q = questions[current];
+    const feedbackEl = document.getElementById("feedback");
+
+    if (direction === q.answer) {
+        feedbackEl.innerText = "✅ صحيح";
+        feedbackEl.style.color = "green";
+        correctSound.play();
+        score++;
+    } else {
+        feedbackEl.innerText = "❌ خطأ";
+        feedbackEl.style.color = "red";
+        wrongSound.play();
+    }
+
+    document.getElementById("score").innerText = "النقاط: " + score;
+    document.getElementById("explanation").innerText = q.explanation;
+    speak(q.explanation);
+
+    setTimeout(() => {
+        current = (current + 1) % questions.length;
+        showQuestion();
+    }, 3500);
+}
+
+// ============================
+// MEDIAPIPE (NO MIRRORING)
+// ============================
+const video = document.getElementById("video");
+
+const faceMesh = new FaceMesh({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+});
+
+faceMesh.setOptions({
+    maxNumFaces: 1,
+    refineLandmarks: false, // تحسين الأداء
+    minDetectionConfidence: 0.6,
+    minTrackingConfidence: 0.6
+});
+
+faceMesh.onResults(results => {
+    if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) return;
+
+    const landmarks = results.multiFaceLandmarks[0];
+    
+    // استخدام نقاط العين الخارجية للتحديد
+    const leftEye = landmarks[33];
+    const rightEye = landmarks[263];
+
+    const dy = rightEye.y - leftEye.y;
+    const dx = rightEye.x - leftEye.x;
+    const angle = Math.atan2(dy, dx);
+
+    // الحساسية للإمالة
+    if (angle > 0.18) {
+        handleAnswer("right"); // أملت رأسك لليمين
+    } else if (angle < -0.18) {
+        handleAnswer("left");  // أملت رأسك لليسار
+    }
+});
+
+const camera = new Camera(video, {
+    onFrame: async () => {
+        await faceMesh.send({ image: video });
+    },
+    width: 640,
+    height: 480
+});
+
+camera.start();
+</script>
+
+</body>
+</html>
